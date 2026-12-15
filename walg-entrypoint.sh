@@ -182,7 +182,9 @@ fi
 # 5. Write optional env-based config & configure PostgreSQL WAL-G settings
 if [ -n "${POSTGRES_EXTRA_CONFIG:-}" ]; then
     printf '%s\n' "$POSTGRES_EXTRA_CONFIG" > /etc/postgresql/env_custom.conf
-    chown postgres:postgres /etc/postgresql/env_custom.conf
+    if [ "$(id -u)" = "0" ]; then
+        chown postgres:postgres "/etc/postgresql/env_custom.conf"
+    fi
 else
     rm -f /etc/postgresql/env_custom.conf
 fi
@@ -198,8 +200,9 @@ restore_command = 'wal-g wal-fetch %f %p'
 include_if_exists = '/etc/postgresql/env_custom.conf'
 include_if_exists = '/etc/postgresql/custom.conf'
 EOF
-chown postgres:postgres "$PGDATA/postgresql.auto.conf"
-
+if [ "$(id -u)" = "0" ]; then
+    chown postgres:postgres "$PGDATA/postgresql.auto.conf"
+fi
 # 6. Background Worker: Post-Recovery Extra DBs, Initial Base Backup & Scheduled Retention
 (
     until pg_isready -U "$PG_USER" -d "$PG_DB" >/dev/null 2>&1; do
