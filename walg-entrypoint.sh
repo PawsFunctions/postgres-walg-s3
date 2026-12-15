@@ -10,13 +10,29 @@ if [ "$1" != 'postgres' ]; then
     exec "$@"
 fi
 
-mkdir -p "$PGDATA" /var/run/postgresql /etc/postgresql
-chown -R postgres:postgres "$PGDATA" /var/run/postgresql
-chmod 700 "$PGDATA"
+mkdir -p "$PGDATA" /var/run/postgresql 2>/dev/null || true
 
-run_as_pg() {
-    gosu postgres "$@"
-}
+if [ "$(id -u)" = "0" ]; then
+    # Started as root: fix ownership for postgres user and step down via gosu
+    chown -R postgres:postgres "$PGDATA" /var/run/postgresql 2>/dev/null || true
+    run_as_pg() {
+        gosu postgres "$@"
+    }
+else
+    # Started as a specific non-root UID (e.g., 999 or custom --user 1001:1001)
+    # Try to claim ownership if allowed, otherwise verify write permissions
+    chown -R "$(id -u):$(id -g)" "$PGDATA" /var/run/postgresql 2>/dev/null || true
+    if [ ! -w "$PGDATA" ]; then
+        echo "[ERROR] Container is running as UID $(id -u), which cannot write to '$PGDATA'." >&2
+        echo "[ERROR] Fix host folder permissions on your Swarm node: chown -R $(id -u):$(id -g) <host_volume_path>" >&2
+        exit 1
+    fi
+    run_as_pg() {
+        "$@"
+    }
+fi
+
+chmod 700 "$PGDATA" 2>/dev/null || true
 
 get_pg_pass() {
     local pass="${POSTGRES_PASSWORD:-}"
@@ -25,6 +41,7 @@ get_pg_pass() {
     fi
     printf '%s' "$pass"
 }
+
 
 ensure_extra_dbs() {
     local extra_dbs="${POSTGRES_EXTRA_DBS:-}"
