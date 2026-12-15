@@ -83,9 +83,14 @@ trap 'echo "[FENCE] Received shutdown signal. Exiting..."; exit 1' QUIT TERM INT
 
 INSTANCE_ID="$(hostname)-$(date +%s)-$RANDOM"
 LEASE_TTL="${WALG_LOCK_TTL:-30}"
-HEARTBEAT_INTERVAL=$(( LEASE_TTL / 3 ))
+
+: "${HEARTBEAT_INTERVAL:=$(( LEASE_TTL / 3 ))}"
 [ "$HEARTBEAT_INTERVAL" -lt 2 ] && HEARTBEAT_INTERVAL=2
-[ "$HEARTBEAT_INTERVAL" -gt 10 ] && HEARTBEAT_INTERVAL=10
+
+if [ "$HEARTBEAT_INTERVAL" -ge "$LEASE_TTL" ]; then
+    HEARTBEAT_INTERVAL=$(( LEASE_TTL / 3 ))
+    [ "$HEARTBEAT_INTERVAL" -lt 2 ] && HEARTBEAT_INTERVAL=2
+fi
 
 STATE_FILE="$PGDATA/.state_id"
 PG_USER="${POSTGRES_USER:-postgres}"
@@ -113,6 +118,8 @@ ACTIVE_STATE_ID=$(echo "$ACQUIRE_OUT" | cut -d'|' -f2)
             kill -QUIT 1 2>/dev/null || true
             sleep 1
             kill -TERM 1 2>/dev/null || true
+            sleep 1
+            kill -KILL 1 2>/dev/null || true
             exit 1
         fi
     done

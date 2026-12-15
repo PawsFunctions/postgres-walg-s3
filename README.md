@@ -83,6 +83,7 @@ Always pin a major PostgreSQL version (`pg15`, `pg16`, `pg17`) in production so 
 | `WALG_BACKUP_INTERVAL` | `86400` | Seconds between full base backups (default: 24 hours). |
 | `WALG_RETENTION_COUNT` | `7` | Number of full base backups to retain in S3. |
 | `WALG_LOCK_TTL` | `30` | Seconds before an unrenewed S3 cluster lock expires and another node may take over. |
+| `HEARTBEAT_INTERVAL` | `10` | Seconds between S3 `cluster_lock.json` heartbeat updates (increase on metered S3; must be lower than `WALG_LOCK_TTL`). 
 | `POSTGRES_EXTRA_CONFIG` | *(Empty)* | Inline PostgreSQL config lines written to `/etc/postgresql/env_custom.conf` on startup. |
 | `POSTGRES_EXTRA_DBS` | *(Empty)* | Comma-separated `db:user:password` entries created on cold start and ensured after restore/boot (e.g., `analytics:analytics_user:pass123,billing:billing_user:pass456`). |
 | `POSTGRES_INITDB_ARGS` | `--data-checksums` | Extra arguments passed to `initdb` on initial cluster creation. |
@@ -163,6 +164,18 @@ You can also pass `-c` flags directly via `command:` (highest precedence):
 1. **Always keep `replicas: 1`**: While the S3 lease lock (`s3_lock.py`) and self-fencing prevent concurrent writes during failover, running `replicas > 1` will cause standby containers to wait for lease expiry or kill each other.
 2. **Do NOT use network/synced folders for `PGDATA`**: Never mount `PGDATA` on Syncthing, GlusterFS, or NFS. Always use local node storage—S3 handles the cross-node state replication.
 3. **Subdirectory for `PGDATA`**: Always set `PGDATA` to a subfolder inside your mounted volume (e.g., `/var/lib/postgresql/data/pgdata`) so root volume metadata (`lost+found`) does not trick the container into thinking a database already exists.
+
+---
+
+# **⚠️ S3 API Request Usage Disclaimer (Self-Hosted S3 Recommended)**
+ This image is designed primarily for **self-hosted S3-compatible storage** (such as **Garage**, **MinIO**, or **Ceph**) where API requests are free and local.
+
+ To provide split-brain fencing and continuous Point-in-Time Recovery (PITR), the container performs frequent S3 API calls (`GET` + `PUT` requests every **10 seconds** for `cluster_lock.json` heartbeats, plus `GET` / `PUT` / `LIST` requests on every WAL segment push). On metered cloud S3 providers (e.g., AWS S3, Cloudflare R2, Backblaze B2), default settings generate **~520,000+ heartbeat requests per month per container** in addition to WAL uploads.
+
+ **If using a metered cloud S3 provider:**
+ * Monitor your S3 API request metrics (`Class A` / `Class B` operations).
+ * Increase `WALG_ARCHIVE_TIMEOUT` (e.g., `300` or `600` seconds) to reduce WAL rotation frequency.
+ * Increase `HEARTBEAT_INTERVAL` and `WALG_LOCK_TTL` (e.g., `30`s heartbeat / `90`s TTL) to reduce lock polling frequency.
 
 ---
 
