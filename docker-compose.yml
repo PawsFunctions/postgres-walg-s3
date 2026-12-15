@@ -1,0 +1,47 @@
+version: "3.8"
+
+services:
+  postgres:
+    image: ghcr.io/pawsfunctions/postgres-walg-s3:pg17
+    environment:
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: change_me_securely
+      POSTGRES_DB: appdb
+      PGDATA: /var/lib/postgresql/data/pgdata
+      # Optional additional databases & users (created on cold start and ensured on restore/boot)
+      # POSTGRES_EXTRA_DBS: "analytics:analytics_user:pass123,billing:billing_user:pass456"
+
+      # WAL-G S3 Configuration (Compatible with Garage, MinIO, AWS S3, R2)
+      WALG_S3_PREFIX: "s3://postgres-backups/myproject"
+      AWS_ENDPOINT: "http://host.docker.internal:3900"
+      AWS_ACCESS_KEY_ID: "YOUR_ACCESS_KEY"
+      AWS_SECRET_ACCESS_KEY: "YOUR_SECRET_KEY"
+      AWS_REGION: "garage"
+      AWS_S3_FORCE_PATH_STYLE: "true"
+      WALG_COMPRESSION_METHOD: "lz4"
+
+      # Optional Backup & Lock Tuning
+      WALG_ARCHIVE_TIMEOUT: "60"      # Push WAL every 60s max
+      WALG_BACKUP_INTERVAL: "86400"   # Full base backup every 24h
+      WALG_RETENTION_COUNT: "7"       # Keep last 7 full backups
+      WALG_LOCK_TTL: "30"             # S3 lock lease TTL in seconds
+
+      # Optional inline PostgreSQL config overrides
+      # POSTGRES_EXTRA_CONFIG: |
+      #   max_connections = 200
+      #   shared_buffers = 512MB
+
+    volumes:
+      # Use local non-synced disk storage on Swarm nodes
+      - /cloud/nonsync/myproject/pgdata:/var/lib/postgresql/data
+      # Optional custom PostgreSQL config file
+      # - ./custom.conf:/etc/postgresql/custom.conf:ro
+
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: any
+        delay: 5s
