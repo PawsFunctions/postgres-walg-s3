@@ -173,8 +173,11 @@ else
     echo "[WAL-G] Local PGDATA matches S3 state ($ACTIVE_STATE_ID). Booting from local disk."
 fi
 
-printf '%s\n' "$ACTIVE_STATE_ID" > "$STATE_FILE"
-chown postgres:postgres "$STATE_FILE"
+run_as_pg sh -c "printf '%s\n' '$ACTIVE_STATE_ID' > '$STATE_FILE'"
+
+if [ "$(id -u)" = "0" ]; then
+    chown postgres:postgres "$STATE_FILE"
+fi
 
 # 5. Write optional env-based config & configure PostgreSQL WAL-G settings
 if [ -n "${POSTGRES_EXTRA_CONFIG:-}" ]; then
