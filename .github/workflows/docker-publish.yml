@@ -6,6 +6,13 @@ on:
     tags: [ "v*.*.*" ]
   pull_request:
     branches: [ "main" ]
+  schedule:
+    # Runs every day at 03:00 UTC to pull upstream Postgres & Debian security updates
+    - cron: '0 3 * * *'
+
+permissions:
+  contents: read
+  packages: write
 
 env:
   REGISTRY: ghcr.io
@@ -20,6 +27,7 @@ jobs:
 
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         include:
           - pg_version: "15"
@@ -60,3 +68,17 @@ jobs:
             PG_VERSION=${{ matrix.pg_version }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          
+  cleanup-old-images:
+    needs: build-and-push
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Delete untagged container versions
+        uses: actions/delete-package-versions@v5
+        with:
+          package-name: ${{ github.event.repository.name }}
+          package-type: 'container'
+          min-versions-to-keep: 3
+          delete-only-untagged-versions: 'true'

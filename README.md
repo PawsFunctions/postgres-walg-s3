@@ -21,11 +21,10 @@ Create a bucket (e.g., `postgres-backups`) in your S3 provider (Garage, MinIO, A
 Create a `docker-compose.yml` file:
 
 ```yaml
-version: "3.8"
 
 services:
   postgres:
-    image: ghcr.io/pawsfunctions/postgres-walg-s3:pg17
+    image: ghcr.io/pawsfunctions/postgres-walg-s3:ChangeMe
     environment:
       POSTGRES_USER: admin
       POSTGRES_PASSWORD: supersecretpassword
@@ -164,3 +163,46 @@ You can also pass `-c` flags directly via `command:` (highest precedence):
 1. **Always keep `replicas: 1`**: While the S3 lease lock (`s3_lock.py`) and self-fencing prevent concurrent writes during failover, running `replicas > 1` will cause standby containers to wait for lease expiry or kill each other.
 2. **Do NOT use network/synced folders for `PGDATA`**: Never mount `PGDATA` on Syncthing, GlusterFS, or NFS. Always use local node storage—S3 handles the cross-node state replication.
 3. **Subdirectory for `PGDATA`**: Always set `PGDATA` to a subfolder inside your mounted volume (e.g., `/var/lib/postgresql/data/pgdata`) so root volume metadata (`lost+found`) does not trick the container into thinking a database already exists.
+
+---
+
+## <div style="color: red">⚠️ Warning: Test Failure Scenarios Before Going Live</div>
+
+> **CRITICAL:** Never run these chaos tests against a production database or a live `WALG_S3_PREFIX`. Always test using a dedicated staging bucket/prefix (e.g., `s3://postgres-backups/staging-test`) to verify your S3 credentials, network latency, and `WALG_LOCK_TTL` timing.
+
+Before relying on this setup in production, verify all **4 disaster recovery scenarios** in a test stack:
+
+### 1. Verify Initial Backup & WAL Archiving
+1. Deploy your test stack and insert sample rows into a test table.
+2. Wait longer than your `WALG_ARCHIVE_TIMEOUT` (default `60s`–`180s`).
+3. Confirm a base backup and WAL files exist in S3:
+   ```bash
+   docker exec -it <container_id> gosu postgres wal-g backup-list
+   ```
+
+### 2. Simulate Hard Container / Node Crash (`docker kill`)
+1. Force-kill the running container abruptly (simulating power loss or kernel panic):
+   ```bash
+   docker kill <container_id>
+   ```
+2. Watch Docker Swarm reschedule the task onto another node:
+   * The new container waits until `WALG_LOCK_TTL` expires, acquires `cluster_lock.json`, runs `wal-g backup-fetch LATEST`, replays archived WAL segments, and boots.
+   * Query your test table on the new container to confirm zero committed data was lost.
+
+### 3. Simulate Node Bounce (Stale Local Volume Wipe)
+1. After failover to Node 2, insert new rows on Node 2 and wait for `WALG_ARCHIVE_TIMEOUT`.
+2. Drain Node 2 (`docker node update --availability drain <node2>`) and bring Node 1 back so Swarm schedules the container back onto Node 1 (which still has its old local `PGDATA` folder).
+3. Verify logs show:
+   `Local PGDATA is stale. Wiping local directory...`
+4. Confirm Node 1 wipes its stale disk, restores from S3, and contains the rows written on Node 2.
+
+### 4. Verify S3 Credentials & Network Resilience
+* Temporarily block S3 access or test a node reboot to ensure `WALG_LOCK_TTL` is tuned higher than your worst-case S3 network hiccup (e.g., `30s`–`60s`), preventing false-positive self-fencing (`kill -9 1`) during brief network spikes.
+
+---
+
+## Help us improve
+
+please report any issue you find in [Issues](https://github.com/pawsfunctions/postgres-walg-s3/issues).
+
+### Please star this repo if you find it useful.

@@ -1,8 +1,6 @@
-version: "3.8"
-
 services:
   postgres:
-    image: ghcr.io/pawsfunctions/postgres-walg-s3:pg17
+    image: ghcr.io/pawsfunctions/postgres-walg-s3:ChangeMe
     environment:
       POSTGRES_USER: admin
       POSTGRES_PASSWORD: change_me_securely
